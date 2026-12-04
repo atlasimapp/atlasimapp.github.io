@@ -368,7 +368,7 @@ function vSet(){
   <label class="cb"><input type="checkbox" data-f="active" data-i="${i}"${x.active?' checked':''}>Aktif</label><button class="lnk" data-rm="${i}">Kaldır</button></div>`;
   const ph=D.shPhoto!==undefined?D.shPhoto:S.shadow?.photo;
   let h=banners()+`<h2 style="margin-top:4px">Profil</h2><div class="g"><label class="full">Adın<input id="nm" value="${esc(D.name)}"></label></div>
-  <h2>Gölge<span>sadece sen görürsün</span></h2><div class="g"><label class="full">Rakibinin adı<input id="shn" placeholder="ör. Tembel Ardan" value="${esc(D.shName)}"></label>
+  <h2>Gölge<span>sadece sen görürsün</span></h2><div class="g"><label class="full">Rakibinin adı<input id="shn" placeholder="ör. Tembel Sen" value="${esc(D.shName)}"></label>
   <label class="full">Fotoğraf ya da karakter (isteğe bağlı)<input id="shp" type="file" accept="image/*"></label>
   ${ph?`<div class="full" style="display:flex;align-items:center;gap:10px"><img src="${/^data:image\/jpeg;base64,/.test(ph)?ph:''}" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover"><button class="lnk" data-a="shdel">Fotoğrafı kaldır</button></div>`:''}
   <p class="note full" style="margin:0">Kaçırdığın her görevin puanı gün bitince Gölge'ye yazılır; haftalık hedeflerin eksiği hafta bitince.</p></div>
