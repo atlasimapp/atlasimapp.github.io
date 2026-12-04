@@ -375,7 +375,7 @@ function vProg(){
   /* Kilo */
   const pts=S.wts,tw=+S.shadow?.tw||null,tr=wTrend(pts);
   h+=`<h2>Kilo<span>${pts.length?fx(pts.at(-1).kg)+' kg'+(tr!=null?' · '+(tr>0?'+':'')+fx(tr)+' kg/hafta':''):''}</span></h2>`;
-  h+=pts.length?`<div class="pc">${lineChart(pts.slice(-60).map(x=>({d:x.d,y:x.kg})),{unit:'kg',target:tw,label:'Kilo'})}${tw?'':'<p class="note" style="margin:6px 0 0">Hedef çizgisi için Ayarlar → Profil → Hedef kilo.</p>'}</div>`:'<p class="note">Bugün ekranının altından kilonu gir; grafik burada oluşur.</p>';
+  h+=pts.length>1?`<div class="pc">${lineChart(pts.slice(-60).map(x=>({d:x.d,y:x.kg})),{unit:'kg',target:tw,label:'Kilo'})}${tw?'':'<p class="note" style="margin:6px 0 0">Hedef çizgisi için Ayarlar → Profil → Hedef kilo.</p>'}</div>`:`<p class="note">${pts.length?'Grafik için en az iki tartı gerekiyor; haftada 2 kez, sabah tartıl.':'Bugün ekranının altından kilonu gir; grafik burada oluşur.'}</p>`;
   /* Çalışma günlüğü: miktar ya da not girilen günlük görevler */
   for(const g of c.goals.filter(g=>g.active&&g.type==='daily')){
     const ent=[];for(let i=0;i<60;i++){const d=addD(t,-i),r=rec(me,d);if(r.a?.[g.id]||r.n?.[g.id])ent.push({d,a:+r.a?.[g.id]||0,n:r.n?.[g.id]||''})}
