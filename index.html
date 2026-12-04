@@ -135,6 +135,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 const daysTo=s=>Math.round((pd(s)-pd(today()))/864e5);
 const CK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
 const DEF_BONUS={full:10,week:10,extra:5};
+const VAPID='BGMhxwAZcR3oNk6Guak0NFP2Mj5Emp_44gSaY0jPLDaD3wYFPMDLYcNUC7hiUvHdUFgGLizCUizw2x2kBpHOaGo';
 const SB_URL='https://ujbaiyqspmvqhvafmsvt.supabase.co',SB_KEY='sb_publishable_RTYhiarliaTKccHswBtfeg_DRDvHMY5';
 const S={sb:null,session:null,ready:false,email:'',member:false,members:[],pending:0,authMode:'in',authMsg:'',uid:null,canWrite:true,people:{},months:{},names:{},wts:[],shadow:{},qtoken:null,view:'today',day:today(),cal:null,open:null,sheet:null,draft:null,loaded:false,slow:false,dirty:false,err:''};
 
@@ -179,6 +180,60 @@ function shadowWeek(u,wk){let s=0;for(let i=0;i<7;i++)s+=shadowDay(u,addD(wk,i))
   if(addD(wk,6)<today()&&addD(wk,6)>=startOf(u))s+=wkGoals(u,wk).reduce((a,x)=>a+x.miss,0);return s}
 function streak(u){let d=today(),n=0;if(!dayScore(u,d).full)d=addD(d,-1);while(n<500&&dayScore(u,d).full){n++;d=addD(d,-1)}return n}
 
+
+/* ---------- bildirim ---------- */
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const b64u=s=>{const p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+async function pushState(){
+  S.push={ok:pushOK(),perm:'Notification' in window?Notification.permission:'na',sub:false,remind:LS.get('atlas.remind','21:30')};
+  try{if(S.push.ok){const reg=await navigator.serviceWorker.ready;S.push.sub=!!(await reg.pushManager.getSubscription())}}catch(_){}
+  if(S.view==='settings')render(true);
+}
+async function fn(body){const{data,error}=await S.sb.functions.invoke('push',{body});if(error){let m='';try{m=(await error.context.json()).error}catch(_){}throw new Error(m||error.message)}return data}
+async function pushOn(){
+  let perm;try{perm=await Notification.requestPermission()}catch(e){perm=Notification.permission}
+  if(perm!=='granted'){S.push.perm=perm;render(true);toast(perm==='denied'?'İzin reddedildi. iPhone Ayarlar → Bildirimler → Atlas’tan aç.':'İzin verilmedi.');return}
+  try{
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
+    const j=sub.toJSON();
+    const{error}=await S.sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:S.uid,p256dh:j.keys.p256dh,auth:j.keys.auth,remind:S.push.remind});
+    if(error)throw error;
+    S.push.perm='granted';S.push.sub=true;render(true);
+    await fn({action:'test'});toast('Bildirimler açık. Deneme bildirimi gönderildi.');
+  }catch(e){toast('Açılamadı: '+(e.message||e))}
+}
+async function pushOff(){
+  try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await S.sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}}catch(_){}
+  S.push.sub=false;render(true);toast('Bildirimler kapatıldı.');
+}
+async function setRemind(v){
+  S.push.remind=v;LS.set('atlas.remind',v);
+  try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await S.sb.from('push_subs').update({remind:v}).eq('endpoint',sub.endpoint)}catch(_){}
+  toast(v==='off'?'Akşam hatırlatması kapalı.':'Hatırlatma '+v+'’da.');
+}
+async function cheer(u,btn){
+  if(btn)btn.disabled=true;
+  try{const r=await fn({action:'cheer',to:u});toast(r?.sent?esc(nameOf(u))+' için gönderildi.':nameOf(u)+' bildirimleri henüz açmamış.')}
+  catch(e){toast(e.message||'Gönderilemedi.')}
+}
+function vPush(){
+  const P=S.push||{ok:pushOK(),perm:'na',sub:false,remind:'21:30'};
+  let h=`<h2>Bildirimler<span>akşam hatırlatması · takım tezahüratı</span></h2><div class="card" style="padding:12px;display:grid;gap:8px">`;
+  if(!P.ok&&isIOS&&!standalone())h+=`<p class="note" style="margin:0">iPhone’da bildirim yalnızca ana ekrandaki Atlas’ta çalışır. Safari’de alttaki <b>Paylaş</b> düğmesi → <b>Ana Ekrana Ekle</b>; sonra Atlas’ı ana ekrandaki simgeden açıp buraya dön.</p>`;
+  else if(!P.ok)h+=`<p class="note" style="margin:0">Bu tarayıcı bildirimleri desteklemiyor. iPhone’da iOS 16.4 ve üstü gerekir.</p>`;
+  else if(P.sub){
+    const opts=['off','20:00','20:30','21:00','21:30','22:00','22:30','23:00'];
+    h+=`<p class="note" style="margin:0">Bildirimler <b>açık</b> (bu cihaz).</p>
+    <label class="note" style="margin:0">Akşam hatırlatması<select id="rmd" style="margin-top:4px">${opts.map(o=>`<option value="${o}"${o===P.remind?' selected':''}>${o==='off'?'Kapalı':o}</option>`).join('')}</select></label>
+    <div style="display:flex;gap:8px"><button class="sec" data-a="ptest">Deneme gönder</button><button class="lnk" data-a="poff">Kapat</button></div>`;
+  }else if(P.perm==='denied')h+=`<p class="note" style="margin:0">İzin daha önce reddedilmiş. iPhone <b>Ayarlar → Bildirimler → Atlas</b>’tan izin ver, sonra buraya dönüp aşağıya dokun.</p><button class="pri" data-a="pon">Bildirimleri aç</button>`;
+  else h+=`<p class="note" style="margin:0">Gün biterken kalan görevlerini hatırlatır; takım arkadaşların sana “Hadi!” gönderebilir.</p><button class="pri" data-a="pon">Bildirimleri aç</button>`;
+  return h+`</div>`;
+}
 /* ---------- yazma (çevrimdışı kuyruk) ---------- */
 const LS={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}}};
 const Q=LS.get('atlas.q',{});
@@ -348,7 +403,7 @@ function vTeam(){
   for(const u of ids){
     const c=cfgFor(u,wk),r=rec(u,t),dl=c.goals.filter(g=>g.active&&g.type==='daily'),done=dl.filter(g=>isDone(g,r)),full=dayScore(u,t).full,wg=wkGoals(u,wk,t);
     const p=prof(u),wp=u===S.uid?wpubOf(p?.wvis||'me',S.wts):p?.wpub;
-    h+=`<div class="tm"><div class="hd"><b>${esc(nameOf(u))}</b>${full?'<span class="badge">Tam Gün</span>':''}</div>
+    h+=`<div class="tm"><div class="hd"><b>${esc(nameOf(u))}</b>${full?'<span class="badge">Tam Gün</span>':''}${u!==S.uid?`<button class="sec" data-cheer="${esc(u)}" style="margin-left:auto;padding:4px 12px">Hadi!</button>`:''}</div>
     <div class="st"><div><small>Bugün</small><b>${fx(dayTotal(u,t))}</b></div><div><small>Hafta</small><b>${fx(weekTotal(u,wk))}</b></div><div><small>Seri</small><b>${streak(u)}</b></div></div>
     <div class="today">${done.length?'Bugün tamamladı: '+done.map(g=>esc(g.name)).join(', '):'Bugün henüz görev tamamlamadı.'}</div>
     ${wg.map(x=>`<div class="today" style="margin-top:6px">${esc(x.g.name)} ${x.n}/${x.t}<div class="bar"><i style="width:${Math.min(100,x.n/x.t*100)}%"></i></div></div>`).join('')}
@@ -386,6 +441,7 @@ function vSet(){
   <button class="pri" data-a="save" style="width:100%">Kaydet</button>
   <p class="note">Puan değişiklikleri bu haftadan itibaren geçerli; geçmiş haftalar kendi ayarlarıyla kalır.</p>
   <h2>Katılımcılar</h2><div class="card" style="padding:12px">${S.members.map(m=>`<div class="mem"><span>${esc(m)}</span></div>`).join('')}<div class="kg" style="margin-top:10px"><input id="me_" type="email" inputmode="email" placeholder="Arkadaşının e-postası" style="max-width:none"><button class="pri" data-a="addm">Ekle</button></div><p class="note">Yalnızca bu listedeki e-postalar Atlas'a kayıt olup takımı görebilir.</p></div>`;
+  h+=vPush();
   h+=`<h2>Kestirmeler<span>iPhone ana ekranından tek dokunuş</span></h2><div class="card" style="padding:12px;display:grid;gap:8px">`;
   if(S.qtoken){
     h+=`<p class="note" style="margin:0">Kişisel anahtarın (kimseyle paylaşma):</p><div class="code">${esc(S.qtoken)}</div>
@@ -442,6 +498,7 @@ document.addEventListener('click',e=>{
   if(D.o){S.open=S.open===D.o?null:D.o;render(true);return}
   if(D.s)return toggleSub(D.s,D.sv);
   if(D.sp){if(!S.canWrite)return;S.sheet=S.sheet===D.sp?null:D.sp;render(true);setTimeout(()=>$('#sm')?.focus(),0);return}
+  if(D.cheer)return cheer(D.cheer,b);
   if(D.del){const s=sports(S.uid,S.day,S.day).find(x=>x.id===D.del);if(s)delSport(s.id,s.d);return}
   if(D.rm!=null){S.draft.goals.splice(+D.rm,1);render(true);return}
   if(D.srm!=null){const id=S.draft.seferler[+D.srm].id;S.draft.seferler.splice(+D.srm,1);S.draft.goals.forEach(g=>{if(g.sefer===id)delete g.sefer});render(true);return}
@@ -451,6 +508,9 @@ document.addEventListener('click',e=>{
   if(a==='out'){S.sb.auth.signOut().finally(()=>{localStorage.removeItem('atlas.cache');location.reload()});return}
   if(a==='addm')return addMember();
   if(a==='tok')return makeToken();
+  if(a==='pon')return pushOn();
+  if(a==='poff')return pushOff();
+  if(a==='ptest'){fn({action:'test'}).then(r=>toast(r?.sent?'Deneme gönderildi.':'Bu cihazda abonelik bulunamadı.')).catch(e=>toast(e.message));return}
   if(a==='det')return saveDetail(D.g);
   if(a==='sp')return addSport(D.g);
   if(a==='spx'){S.sheet=null;render(true);return}
@@ -476,7 +536,7 @@ document.addEventListener('input',e=>{
   if(el.id==='nm')D.name=el.value;
   if(el.id==='shn')D.shName=el.value;
 });
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='shp')return pickPhoto(t.files?.[0]);if(t.dataset.f==='type'||t.dataset.f==='sefer'||t.id==='wv'||t.dataset.f==='active'||t.dataset.sf==='until')t.dispatchEvent(new Event('input',{bubbles:true}))});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='rmd')return setRemind(t.value);if(t.id==='shp')return pickPhoto(t.files?.[0]);if(t.dataset.f==='type'||t.dataset.f==='sefer'||t.id==='wv'||t.dataset.f==='active'||t.dataset.sf==='until')t.dispatchEvent(new Event('input',{bubbles:true}))});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='kg')saveKg()});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='af')return;e.preventDefault();
@@ -520,7 +580,7 @@ async function start(session){
   S.pending=Object.keys(Q).length;render(true);
   const timer=setTimeout(()=>{S.slow=true;render()},10000);
   try{await load();live()}catch(e){S.err=navigator.onLine?'Veri okunamadı, biraz sonra tekrar dene.':'Çevrimdışısın; kayıtların telefonda tutuluyor.'}
-  clearTimeout(timer);flush();render();
+  clearTimeout(timer);flush();render();pushState();
 }
 (async()=>{
   if(!window.supabase){S.err='Bağlantı kurulamadı. İnternetini kontrol edip sayfayı yenile.';render(true);return}
