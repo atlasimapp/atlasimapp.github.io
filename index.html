@@ -142,7 +142,7 @@ const S={sb:null,session:null,ready:false,email:'',member:false,members:[],pendi
 const prof=u=>S.people[u]||null;
 function cfgFor(u,wk){
   const p=prof(u);if(!p)return{goals:[],bonus:DEF_BONUS};
-  if(wk>=wkOf(today()))return{goals:p.goals||[],bonus:p.bonus||DEF_BONUS};
+  if(wk>=wkOf(today()))return{goals:p.goals||[],bonus:p.bonus||DEF_BONUS,s:p.scheme||1};
   const m=p.cfg||{},ks=Object.keys(m).sort();let b=null;
   for(const k of ks)if(k<=wk)b=k;
   if(!b&&ks.length)b=ks[0];
@@ -163,9 +163,10 @@ function wkGoals(u,wk,upto){
   const c=cfgFor(u,wk),end=addD(wk,6),to=upto&&upto<end?upto:end,list=sports(u,wk,to),B=c.bonus;
   return c.goals.filter(g=>g.active&&g.type==='weekly').map(g=>{
     const n=list.filter(s=>s.g===g.id).length,t=+g.tgt||1,cap=g.cap??1;
+    if(c.s===2){const per=7*(+g.w||0)/t;return{g,n,t,cap,per,pts:Math.min(n,t)*per+Math.min(Math.max(n-t,0),cap)*(+B.extra||0),miss:Math.max(0,t-n)*per}}
     const pts=Math.min(n,t)*(+g.w||0)+(n>=t?+B.week||0:0)+Math.min(Math.max(n-t,0),cap)*(+B.extra||0);
     const miss=Math.max(0,t-n)*(+g.w||0)+(n<t?+B.week||0:0);
-    return{g,n,t,cap,pts,miss};
+    return{g,n,t,cap,per:+g.w||0,pts,miss};
   });
 }
 const wkPts=(u,wk,upto)=>wkGoals(u,wk,upto).reduce((a,x)=>a+x.pts,0);
@@ -227,14 +228,16 @@ function saveKg(){
 function createProfile(){
   const nm=($('#pn')?.value||'').trim().slice(0,40);if(!nm){toast('Adını yaz.');return}
   S.names[S.uid]=nm;
-  writeProfile({goals:[],seferler:[],bonus:{...DEF_BONUS},wvis:'me',start:today(),cfg:{[wkOf(today())]:{goals:[],bonus:{...DEF_BONUS}}},wpub:null,v:2});
+  writeProfile({goals:[],seferler:[],bonus:{...DEF_BONUS},wvis:'me',start:today(),scheme:2,cfg:{[wkOf(today())]:{goals:[],bonus:{...DEF_BONUS},s:2}},wpub:null,v:2});
   S.view='settings';S.draft=null;render(true);
 }
 function saveSettings(){
   const d=S.draft,p=clone(prof(S.uid));
+  const used=d.goals.filter(g=>g.active&&g.name.trim()).reduce((a,g)=>a+(+g.w||0),0);
+  if(used>100){toast('Görev puanları toplamı 100\'ü geçemez ('+fx(used)+').');return}
   d.goals=d.goals.filter(g=>g.name.trim());d.seferler=d.seferler.filter(x=>x.name.trim());
   p.goals=d.goals;p.seferler=d.seferler;p.bonus=d.bonus;p.wvis=d.wvis;p.cfg=p.cfg||{};p.start=p.start||startOf(S.uid);
-  p.cfg[wkOf(today())]={goals:clone(d.goals),bonus:clone(d.bonus)};p.wpub=wpubOf(d.wvis,S.wts);
+  p.scheme=2;p.cfg[wkOf(today())]={goals:clone(d.goals),bonus:clone(d.bonus),s:2};p.wpub=wpubOf(d.wvis,S.wts);
   if(d.name&&d.name.trim())S.names[S.uid]=d.name.trim().slice(0,40);
   writeProfile(p);
   const sh={...S.shadow,name:(d.shName||'').trim().slice(0,30)};if(d.shPhoto!==undefined)sh.photo=d.shPhoto;
@@ -265,6 +268,7 @@ const nameOf=u=>u===S.uid?'Sen':(S.names[u]||'Takım arkadaşı');
 function toast(t){const el=$('#toast');el.innerHTML='<div class="toast">'+esc(t)+'</div>';clearTimeout(toast.t);toast.t=setTimeout(()=>el.innerHTML='',2200)}
 const label=d=>d===today()?'Bugün':d===addD(today(),-1)?'Dün':pd(d).toLocaleDateString('tr-TR',{weekday:'short',day:'numeric',month:'short'});
 const shName=()=>S.shadow?.name||'Gölge';
+function dat(w){w=String(w).trim();const vs=w.toLocaleLowerCase('tr').match(/[aeıioöuü]/g)||['e'],lv=vs.at(-1),back='aıou'.includes(lv),endV=/[aeıioöuü]$/i.test(w);return w+"'"+(endV?'y':'')+(back?'a':'e')}
 const shAv=()=>S.shadow?.photo&&/^data:image\/jpeg;base64,/.test(S.shadow.photo)?`<img class="av" src="${S.shadow.photo}" alt="">`:`<span class="av">${esc(shName().slice(0,1))}</span>`;
 function banners(){
   let h='';
@@ -293,17 +297,17 @@ function vToday(){
     const done=isDone(g,r),pts=gPts(g,r),part=!done&&pts>0,subs=g.subs||[],a=r.a?.[g.id],n=r.n?.[g.id],u=g.unit||'dk';
     const sub=[g.tgt>0?'hedef '+g.tgt+' '+u:'',a?fx(a)+' '+u:'',subs.length?subs.filter(s=>r.s?.[g.id]?.[s]).length+'/'+subs.length:'',n?'not var':''].filter(Boolean).join(' · ');
     const right=done?'+'+fx(g.w):past?`<span class="miss">${esc(shName())} +${fx(g.w-pts)}</span>`:(part?'+'+fx(pts)+' / ':'')+fx(g.w);
-    let h=`<div class="item ${done?'done':part?'part':''} ${g===top?'lead':''}" style="--p:${part?Math.round(pts/g.w*100):0}%"><div style="display:flex;align-items:center"><button class="row" data-t="${esc(g.id)}" aria-pressed="${done}"><span class="ck">${CK}</span><span class="nm">${esc(g.name)}${sub?'<small>'+esc(sub)+'</small>':''}</span><span class="pt">${right}</span></button><button class="more" data-o="${esc(g.id)}" aria-label="Detay">${subs.length?'liste':esc(u)}</button></div>`;
+    let h=`<div class="item ${done?'done':part?'part':''} ${g===top?'lead':''}" style="--p:${part?Math.round(pts/g.w*100):0}%"><div style="display:flex;align-items:center"><button class="row" data-t="${esc(g.id)}" aria-pressed="${done}"><span class="ck">${CK}</span><span class="nm">${esc(g.name)}${sub?'<small>'+esc(sub)+'</small>':''}</span><span class="pt">${right}</span></button><button class="more" data-o="${esc(g.id)}" aria-label="Miktar ve not">${esc(u)}</button></div>`;
+    if(subs.length)h+='<div class="subs">'+subs.map(s=>`<button class="chip ${r.s?.[g.id]?.[s]?'on':''}" data-s="${esc(g.id)}" data-sv="${esc(s)}" aria-pressed="${!!r.s?.[g.id]?.[s]}">${r.s?.[g.id]?.[s]?'✓ ':''}${esc(s)}</button>`).join('')+'</div>';
     if(S.open===g.id){
-      if(subs.length)h+='<div class="subs">'+subs.map(s=>`<button class="chip ${r.s?.[g.id]?.[s]?'on':''}" data-s="${esc(g.id)}" data-sv="${esc(s)}">${esc(s)}</button>`).join('')+'</div>';
-      else h+=`<div class="det"><input id="da" inputmode="decimal" placeholder="${esc(u)}" value="${esc(a||'')}"><input id="dn" placeholder="Not" value="${esc(n||'')}"><button class="pri" data-a="det" data-g="${esc(g.id)}">Kaydet</button></div>`;
+      h+=`<div class="det"><input id="da" inputmode="decimal" placeholder="${esc(u)}" value="${esc(a||'')}"><input id="dn" placeholder="Not" value="${esc(n||'')}"><button class="pri" data-a="det" data-g="${esc(g.id)}">Kaydet</button></div>`;
     }
     return h+'</div>';
   };
   const ds_=dayScore(me,d);
   let h=banners()+duel();
   h+=`<h2>${esc(label(d))}<span>${fx(dayTotal(me,d))} puan · ${ds_.full?'Tam Gün':daily.filter(g=>isDone(g,r)).length+'/'+daily.length+' görev'}</span></h2>`;
-  if(!past&&daily.length&&!ds_.full)h+=`<p class="note" style="margin-top:-4px">Gün biterken kalanlar ${esc(shName())}'e gider: +${fx(ds_.miss)}</p>`;
+  if(!past&&daily.length&&!ds_.full)h+=`<p class="note" style="margin-top:-4px">Gün biterken kalanlar ${esc(dat(shName()))} gider: +${fx(ds_.miss)}</p>`;
   if(!daily.length&&!weekly.length)h+='<div class="empty">Henüz görev yok. <button class="sec" data-v="settings">Görev ekle</button></div>';
   const sef=(p.seferler||[]);const groups=sef.map(s=>({s,gs:daily.filter(g=>g.sefer===s.id)}));
   const loose=daily.filter(g=>!sef.some(s=>s.id===g.sefer));
@@ -311,7 +315,7 @@ function vToday(){
     h+=`<h2>${esc(s.name)}<span>${s.until?(k>0?k+' gün kaldı':k===0?'son gün':'süresi doldu'):''}</span></h2><div class="card">${gs.map(row).join('')}</div>`}
   if(loose.length)h+=`${groups.some(x=>x.gs.length)?'<h2>Günlük</h2>':''}<div class="card">${loose.map(row).join('')}</div>`;
   if(weekly.length){
-    h+=`<h2>Haftalık<span>${weekly.reduce((a,x)=>a+x.miss,0)>0?'hafta sonunda eksikler '+esc(shName())+"'e":'hedefler tamam'}</span></h2><div class="sp">`+weekly.map(x=>`<button class="spb" data-sp="${esc(x.g.id)}"><span style="color:var(--mut);font-size:13px">+ ekle</span><b>${esc(x.g.name)} ${x.n}/${x.t}${x.n>x.t?' +'+(x.n-x.t):''}</b><div class="bar"><i style="width:${Math.min(100,x.n/x.t*100)}%"></i></div></button>`).join('')+'</div>';
+    h+=`<h2>Haftalık<span>${weekly.reduce((a,x)=>a+x.miss,0)>0?'hafta sonunda eksikler '+esc(dat(shName())):'hedefler tamam'}</span></h2><div class="sp">`+weekly.map(x=>`<button class="spb" data-sp="${esc(x.g.id)}"><span style="color:var(--mut);font-size:13px">+ ekle</span><b>${esc(x.g.name)} ${x.n}/${x.t}${x.n>x.t?' +'+(x.n-x.t):''}</b><span style="color:var(--mut);font-size:12px">+${fx(x.per)} / seans</span><div class="bar"><i style="width:${Math.min(100,x.n/x.t*100)}%"></i></div></button>`).join('')+'</div>';
     if(S.sheet){const g=weekly.find(x=>x.g.id===S.sheet)?.g;if(g)h+=`<div class="card" style="padding:12px;display:grid;gap:8px"><b>${esc(g.name)} · ${esc(label(d))}</b><input id="sm" inputmode="numeric" placeholder="Süre (dk)"><input id="sn" placeholder="Not (ör. hangi bölge)"><div style="display:flex;gap:8px"><button class="pri" data-a="sp" data-g="${esc(g.id)}">Kaydet</button><button class="sec" data-a="spx">Vazgeç</button></div></div>`}
     h+=sports(me,d,d).map(s=>`<div class="log"><span>${esc(c.goals.find(g=>g.id===s.g)?.name||'Spor')}${s.min?' · '+s.min+' dk':''}${s.note?' · '+esc(s.note):''}</span><button data-del="${esc(s.id)}" aria-label="Sil">Sil</button></div>`).join('');
   }
@@ -351,7 +355,7 @@ function vTeam(){
     ${wp?`<div class="today" style="margin-top:6px">Kilo: ${wp.mode==='full'?fx(wp.last)+' kg, ':''}${wp.delta>0?'+':''}${fx(wp.delta)} kg</div>`:''}</div>`;
   }
   if(ids.length<2)h+='<p class="note">Ayarlar → Katılımcılar\'dan arkadaşının e-postasını ekle ve ona linki gönder. Kayıt olunca burada görünecek.</p>';
-  h+='<p class="note">Takım arkadaşların senin Gölge\'ni görmez; burada herkes yalnızca kendi ilerlemesiyle görünür.</p>';
+  h+='<p class="note">Gölge yalnızca kendi ekranında görünür; takımda herkes kendi ilerlemesiyle yer alır.</p>';
   return h;
 }
 function vSet(){
@@ -361,7 +365,7 @@ function vSet(){
   const sefOpts=x=>`<option value="">Seferi yok</option>`+sef.map(s=>`<option value="${esc(s.id)}"${x.sefer===s.id?' selected':''}>${esc(s.name||'Adsız sefer')}</option>`).join('');
   const g=(x,i)=>`<div class="g"><label class="full">Görev<input data-f="name" data-i="${i}" value="${esc(x.name)}"></label>
   <label>Tip<select data-f="type" data-i="${i}"><option value="daily"${x.type==='daily'?' selected':''}>Günlük</option><option value="weekly"${x.type==='weekly'?' selected':''}>Haftalık</option></select></label>
-  <label>Puan<input data-f="w" data-i="${i}" inputmode="decimal" value="${esc(x.w)}"></label>
+  <label>Puan (100 içinden)<input data-f="w" data-i="${i}" inputmode="decimal" value="${esc(x.w)}"></label>
   ${x.type==='weekly'?`<label>Haftada hedef (gün)<input data-f="tgt" data-i="${i}" inputmode="numeric" value="${esc(x.tgt||'')}"></label><label>Bonuslu fazla seans<input data-f="cap" data-i="${i}" inputmode="numeric" value="${esc(x.cap??1)}"></label>`
   :`<label>Hedef miktar<input data-f="tgt" data-i="${i}" inputmode="decimal" placeholder="ör. 15" value="${esc(x.tgt||'')}"></label><label>Birim<input data-f="unit" data-i="${i}" placeholder="dk" value="${esc(x.unit||'')}"></label><label class="full">Alt liste (virgülle)<input data-f="subs" data-i="${i}" placeholder="ör. Magnezyum, D3" value="${esc((x.subs||[]).join(', '))}"></label>`}
   <label class="full">Sefer<select data-f="sefer" data-i="${i}">${sefOpts(x)}</select></label>
@@ -372,12 +376,12 @@ function vSet(){
   <label class="full">Fotoğraf ya da karakter (isteğe bağlı)<input id="shp" type="file" accept="image/*"></label>
   ${ph?`<div class="full" style="display:flex;align-items:center;gap:10px"><img src="${/^data:image\/jpeg;base64,/.test(ph)?ph:''}" alt="" style="width:56px;height:56px;border-radius:50%;object-fit:cover"><button class="lnk" data-a="shdel">Fotoğrafı kaldır</button></div>`:''}
   <p class="note full" style="margin:0">Kaçırdığın her görevin puanı gün bitince Gölge'ye yazılır; haftalık hedeflerin eksiği hafta bitince.</p></div>
-  <h2>Seferler<span>süreli büyük hedefler</span></h2>
+  <h2>Seferler<span>süreli büyük hedefler</span></h2><p class="note" style="margin-top:-4px">Sefer, bitiş tarihi olan büyük hedefin: ör. “IELTS 6.5 · 15 Ocak”. Görevlerini (ör. “Her gün 15 dk İngilizce”) aşağıdan bir sefere bağlarsan Bugün ekranında o seferin başlığı altında, kalan gün sayısıyla görünür.</p>
   ${sef.map((s,i)=>`<div class="g"><label class="full">Sefer<input data-sf="name" data-i="${i}" placeholder="ör. IELTS 6.5" value="${esc(s.name)}"></label><label>Bitiş tarihi<input type="date" data-sf="until" data-i="${i}" value="${esc(s.until||'')}"></label><button class="lnk" data-srm="${i}" style="align-self:end">Kaldır</button></div>`).join('')}
   <button class="sec" data-a="addsef" style="width:100%;margin-bottom:8px">+ Sefer ekle</button>
-  <h2>Görevler</h2>${D.goals.map(g).join('')||'<p class="note">Henüz görev yok.</p>'}
+  <h2>Görevler<span>toplam en fazla 100 puan</span></h2><div id="bud">${budget(D)}</div>${D.goals.map(g).join('')||'<p class="note">Henüz görev yok.</p>'}
   <button class="sec" data-a="add" style="width:100%;margin-bottom:8px">+ Görev ekle</button>
-  <h2>Bonuslar</h2><div class="g"><label>Tam Gün bonusu<input data-b="full" inputmode="decimal" value="${esc(D.bonus.full)}"></label><label>Haftalık hedef bonusu<input data-b="week" inputmode="decimal" value="${esc(D.bonus.week)}"></label><label class="full">Hedef üstü seans başına ekstra<input data-b="extra" inputmode="decimal" value="${esc(D.bonus.extra)}"></label></div>
+  <h2>Bonuslar</h2><div class="g"><label>Tam Gün bonusu<input data-b="full" inputmode="decimal" value="${esc(D.bonus.full)}"></label><label>Hedef üstü seans başına ekstra<input data-b="extra" inputmode="decimal" value="${esc(D.bonus.extra)}"></label></div>
   <h2>Kilo görünürlüğü</h2><div class="g"><label class="full">Takım ne görsün?<select id="wv"><option value="me"${D.wvis==='me'?' selected':''}>Sadece ben</option><option value="delta"${D.wvis==='delta'?' selected':''}>Değişimi göster</option><option value="full"${D.wvis==='full'?' selected':''}>Tam göster</option></select></label></div>
   <button class="pri" data-a="save" style="width:100%">Kaydet</button>
   <p class="note">Puan değişiklikleri bu haftadan itibaren geçerli; geçmiş haftalar kendi ayarlarıyla kalır.</p>
@@ -393,9 +397,18 @@ function vSet(){
   <h2>Hesap</h2><p class="note">${esc(S.email)}</p><button class="sec" data-a="out" style="width:100%">Çıkış yap</button>`;
   return h;
 }
+function budget(D){
+  const act=D.goals.filter(g=>g.active),used=act.reduce((a,g)=>a+(+g.w||0),0),left=100-used,over=used>100;
+  const R_=42,C=2*Math.PI*R_;let off=0;const cols=['var(--ac)','#8E2C1C','#D9634B','#5B5F66','#7A7F87','#A3A7AD','#3A3E44'];
+  const arcs=act.filter(g=>+g.w>0).map((g,i)=>{const len=Math.min(+g.w,100)/100*C;const s=`<circle cx="50" cy="50" r="${R_}" fill="none" stroke="${cols[i%cols.length]}" stroke-width="14" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 50 50)"/>`;off+=len;return s}).join('');
+  const top=[...act].sort((a,b)=>b.w-a.w).slice(0,4).map(g=>`<div class="mem"><span>${esc(g.name||'Adsız görev')}</span><b>${fx(+g.w||0)}</b></div>`).join('');
+  return`<div class="card" style="padding:14px;display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center"><svg viewBox="0 0 100 100" width="120" height="120" role="img" aria-label="100 puanın ${fx(used)} kadarı dağıtıldı"><circle cx="50" cy="50" r="${R_}" fill="none" stroke="var(--line)" stroke-width="14"/>${arcs}<text x="50" y="48" text-anchor="middle" font-family="Inter Tight,Inter,sans-serif" font-weight="700" font-size="20" fill="${over?'var(--ac)':'var(--ink)'}">${fx(Math.abs(left))}</text><text x="50" y="63" text-anchor="middle" font-size="9" fill="var(--mut)">${over?'fazla':'kaldı'}</text></svg>
+  <div><b style="font:600 16px 'Inter Tight',sans-serif">${fx(used)} / 100 dağıtıldı</b><p class="note" style="margin:4px 0 6px">${over?'Toplam 100\'ü geçiyor; kaydetmek için puanları azalt.':left>0?fx(left)+' puan boşta. İstersen bir göreve ekle.':'Tam 100: mükemmel bir gün = 100 puan.'}</p>${top}</div></div>
+  <p class="note" style="margin-top:-2px">Haftalık görevlerde puan, günlük payıdır: hedef tutarsa hafta boyunca 7 × puan kazanırsın, seans başına eşit bölünür.</p>`;
+}
 function vAuth(){
   const up=S.authMode==='up';
-  return`<form class="auth" id="af"><h1><svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><circle cx="32" cy="26" r="16" fill="none" stroke="currentColor" stroke-width="5"/><path d="M8 50h48" stroke="var(--ac)" stroke-width="6"/></svg>Atlas</h1><p class="note" style="margin:0">Görevlerini taşı. Kaçırdıklarını Gölge'n alır.</p>
+  return`<form class="auth" id="af"><h1><svg viewBox="0 0 64 64" width="34" height="34" aria-hidden="true"><circle cx="32" cy="26" r="16" fill="none" stroke="currentColor" stroke-width="5"/><path d="M8 50h48" stroke="var(--ac)" stroke-width="6"/></svg>Atlas</h1><p class="note" style="margin:0">Görevlerini taşı. Kaçırdıklarını Gölge alır.</p>
   <div class="seg"><button type="button" data-am="in" class="${up?'':'on'}">Giriş</button><button type="button" data-am="up" class="${up?'on':''}">Kayıt ol</button></div>
   <input id="ae" type="email" inputmode="email" autocomplete="email" placeholder="E-posta" required>
   <input id="ap" type="password" autocomplete="${up?'new-password':'current-password'}" placeholder="Şifre (en az 6 karakter)" minlength="6" required>
@@ -415,6 +428,7 @@ function render(force){
 }
 
 /* ---------- olaylar ---------- */
+function upBudget(){const b=document.getElementById('bud');if(b&&S.draft)b.innerHTML=budget(S.draft)}
 document.addEventListener('focusout',()=>setTimeout(()=>{if(S.dirty)render()},0));
 document.addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;const D=b.dataset;
@@ -449,13 +463,13 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   const el=e.target,D=S.draft;if(!D)return;
   if(el.dataset.f){const g=D.goals[+el.dataset.i],f=el.dataset.f;
-    if(f==='active')g.active=el.checked;
+    if(f==='active'){g.active=el.checked;upBudget()}
     else if(f==='subs')g.subs=el.value.split(',').map(s=>s.trim()).filter(Boolean).slice(0,20);
     else if(f==='name')g.name=el.value.slice(0,60);
     else if(f==='unit')g.unit=el.value.slice(0,12);
     else if(f==='sefer'){if(el.value)g.sefer=el.value;else delete g.sefer}
     else if(f==='type'){g.type=el.value;if(g.type==='weekly'){g.tgt=g.tgt||2;g.cap=g.cap??1;delete g.subs}render(true)}
-    else{const n=parseFloat(el.value.replace(',','.'));g[f]=isNaN(n)?0:n}}
+    else{const n=parseFloat(el.value.replace(',','.'));g[f]=isNaN(n)?0:n;if(f==='w')upBudget()}}
   if(el.dataset.sf){D.seferler[+el.dataset.i][el.dataset.sf]=el.value.slice(0,60)}
   if(el.dataset.b){const n=parseFloat(el.value.replace(',','.'));D.bonus[el.dataset.b]=isNaN(n)?0:n}
   if(el.id==='wv')D.wvis=el.value;
