@@ -124,6 +124,13 @@ details.sec>summary span{font:500 13px Inter,sans-serif;color:var(--mut);flex:1;
 details.sec>summary::after{content:'›';font-size:20px;color:var(--mut);transition:transform .15s}
 details.sec[open]>summary::after{transform:rotate(90deg)}
 details.sec>.in{padding:0 12px 12px}details.sec .g{background:var(--bg)}
+.cele{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:50;background:var(--pan);border:1px solid var(--ac);border-radius:20px;padding:18px 22px;display:grid;justify-items:center;gap:6px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.45);color:var(--ink);max-width:min(88vw,360px);animation:celeIn .35s cubic-bezier(.2,1.4,.4,1)}
+.cele b{font:700 22px 'Inter Tight',sans-serif;color:var(--ac)}.cele span{font-size:14px}.cele.out{opacity:0;transition:opacity .45s}
+@keyframes celeIn{from{opacity:0;transform:translate(-50%,12px) scale(.92)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@media (prefers-reduced-motion:reduce){.cele{animation:none}}
+.lg{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:14px}.lg:first-child{border-top:0}
+.lg .n{font:700 16px 'Inter Tight',sans-serif;color:var(--mut);text-align:center}.lg.me b{color:var(--ac)}.lg .v{font:600 15px 'Inter Tight',sans-serif;font-variant-numeric:tabular-nums}
+.lg small{display:block;color:var(--mut);font-size:12px}
 .code{font:13px ui-monospace,Menlo,monospace;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;overflow-wrap:anywhere;user-select:all}
 nav{position:fixed;left:0;right:0;bottom:0;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(12px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
 nav div{max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
@@ -215,7 +222,7 @@ const standalone=()=>matchMedia('(display-mode: standalone)').matches||navigator
 const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 const b64u=s=>{const p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
 async function pushState(){
-  S.push={ok:pushOK(),perm:'Notification' in window?Notification.permission:'na',sub:false,remind:LS.get('atlas.remind','21:30')};
+  S.push={ok:pushOK(),perm:'Notification' in window?Notification.permission:'na',sub:false,remind:LS.get('atlas.remind','21:30'),morning:LS.get('atlas.morning','08:30'),weekly:LS.get('atlas.weekly','1')!=='0'};
   try{if(S.push.ok){const reg=await navigator.serviceWorker.ready;S.push.sub=!!(await reg.pushManager.getSubscription())}}catch(_){}
   if(S.view==='settings')render(true);
 }
@@ -228,7 +235,7 @@ async function pushOn(){
     let sub=await reg.pushManager.getSubscription();
     if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(VAPID)});
     const j=sub.toJSON();
-    const{error}=await S.sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:S.uid,p256dh:j.keys.p256dh,auth:j.keys.auth,remind:S.push.remind});
+    const{error}=await S.sb.from('push_subs').upsert({endpoint:j.endpoint,user_id:S.uid,p256dh:j.keys.p256dh,auth:j.keys.auth,remind:S.push.remind,morning:S.push.morning,weekly:S.push.weekly});
     if(error)throw error;
     S.push.perm='granted';S.push.sub=true;render(true);
     await fn({action:'test'});toast('Bildirimler açık. Deneme bildirimi gönderildi.');
@@ -237,6 +244,11 @@ async function pushOn(){
 async function pushOff(){
   try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub){await S.sb.from('push_subs').delete().eq('endpoint',sub.endpoint);await sub.unsubscribe()}}catch(_){}
   S.push.sub=false;render(true);toast('Bildirimler kapatıldı.');
+}
+async function setPref(col,v){
+  S.push[col]=v;LS.set('atlas.'+col,col==='weekly'?(v?'1':'0'):v);
+  try{const reg=await navigator.serviceWorker.ready,sub=await reg.pushManager.getSubscription();if(sub)await S.sb.from('push_subs').update({[col]:v}).eq('endpoint',sub.endpoint)}catch(_){}
+  toast(col==='morning'?(v==='off'?'Sabah planı kapalı.':'Sabah planı '+v+'’da.'):(v?'Pazar özeti açık.':'Pazar özeti kapalı.'));
 }
 async function setRemind(v){
   S.push.remind=v;LS.set('atlas.remind',v);
@@ -257,7 +269,9 @@ function vPush(){
     const opts=['off','20:00','20:30','21:00','21:30','22:00','22:30','23:00'];
     h+=`<p class="note" style="margin:0">Bildirimler <b>açık</b> (bu cihaz).</p>
     <label class="note" style="margin:0">Akşam hatırlatması<select id="rmd" style="margin-top:4px">${opts.map(o=>`<option value="${o}"${o===P.remind?' selected':''}>${o==='off'?'Kapalı':o}</option>`).join('')}</select></label>
-    <div style="display:flex;gap:8px"><button class="sec" data-a="ptest">Deneme gönder</button><button class="lnk" data-a="poff">Kapat</button></div>`;
+    <label class="note" style="margin:0">Sabah planı<select id="mrn" style="margin-top:4px">${['off','07:00','07:30','08:00','08:30','09:00','09:30','10:00'].map(o=>`<option value="${o}"${o===P.morning?' selected':''}>${o==='off'?'Kapalı':o}</option>`).join('')}</select></label>
+    <label class="cb" style="margin:0"><input type="checkbox" id="wkl"${P.weekly?' checked':''}>Pazar 21:00 haftalık özet</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="sec" data-a="ptest">Deneme gönder</button><button class="sec" data-a="pmrn">Sabah planını şimdi gönder</button><button class="sec" data-a="pwk">Haftalık özeti şimdi gönder</button><button class="lnk" data-a="poff">Kapat</button></div>`;
   }else if(P.perm==='denied')h+=`<p class="note" style="margin:0">İzin daha önce reddedilmiş. iPhone <b>Ayarlar → Bildirimler → Atlas</b>’tan izin ver, sonra buraya dönüp aşağıya dokun.</p><button class="pri" data-a="pon">Bildirimleri aç</button>`;
   else h+=`<p class="note" style="margin:0">Gün biterken kalan görevlerini hatırlatır; takım arkadaşların sana “Hadi!” gönderebilir.</p><button class="pri" data-a="pon">Bildirimleri aç</button>`;
   return h+`</div>`;
@@ -373,6 +387,8 @@ function vProg(){
   /* Bu hafta */
   const items=[];for(let i=0;i<7;i++){const d=addD(wk,i);items.push({l:['Pzt','Sal','Çar','Per','Cum','Cmt','Paz'][i],v:d>t?0:dayTotal(me,d),s:d>t?0:shadowDay(me,d),on:d===t})}
   const wg=wkGoals(me,wk,t);
+  let bestW=0;for(let w=wkOf(startOf(me));w<wk;w=addD(w,7))bestW=Math.max(bestW,weekTotal(me,w));const thisW=weekTotal(me,wk);
+  if(bestW>0&&thisW>bestW)h+=`<div class="tip"><i>Rekor hafta</i><div>Bu hafta <b>${fx(thisW)}</b> puanla en iyi haftandasın (önceki rekor ${fx(bestW)}).</div></div>`;
   h+=`<h2 style="margin-top:4px">Bu hafta<span>${fx(weekTotal(me,wk))} puan · ${esc(shName())} ${fx(shadowWeek(me,wk))}</span></h2><div class="pc">${barChart(items,{label:'Bu haftanın günlük puanları'})}<p class="note" style="margin:6px 0 0">Kırmızı: senin puanın · gri: ${esc(shName())}.</p>${wg.map(x=>`<div class="today" style="margin-top:10px;font-size:13px">${esc(x.g.name)} ${x.n}/${x.t}<div class="bar"><i style="width:${Math.min(100,x.n/x.t*100)}%"></i></div></div>`).join('')}</div>`;
   /* Koç */
   h+=`<h2>Atlas Koçu<span>verine göre, Atomik Alışkanlıklar</span></h2>`+coach();
@@ -382,7 +398,8 @@ function vProg(){
   h+=`<h2>Antrenman<span>${ks.length?ks.length+' hareket':''}</span></h2>`;
   if(!ks.length)h+=`<p class="note">${gym?`Bugün → Haftalık → <b>${esc(gym.name)}</b> “+ ekle” ile hareketlerini gir (ör. Overhead press · 15 kg · 12 tekrar · 3 set). Her hareketin grafiği ve bir sonraki öneri burada çıkar.`:'Profil → Görevlerim’de haftalık bir görevin kayıt türünü “Ağırlık antrenmanı” yap; hareket girişleri açılır.'}</p>`;
   for(const k of ks){const r=H[k].rows,L=r.at(-1),n=nextEx(r);
-    h+=`<div class="pc"><div class="hd"><b>${esc(H[k].name)}</b><span>${esc(exTxt(L))} · ${esc(dshort(L.d))}</span></div>${n?`<div class="nx">Sıradaki: <b>${esc(exTxt(n))}</b><small>${esc(n.why)}</small></div>`:''}${r.length>1?lineChart(r.map(x=>({d:x.d,y:x.kg||x.r})),{unit:L.kg?'kg':'tekrar',label:H[k].name}):''}</div>`}
+    const bestKg=Math.max(...r.map(x=>x.kg));
+    h+=`<div class="pc"><div class="hd"><b>${esc(H[k].name)}</b><span>${esc(exTxt(L))} · ${esc(dshort(L.d))}</span></div>${r.length>1&&bestKg>0?`<p class="note" style="margin:4px 0 0">Rekor: <b>${fx(bestKg)} kg</b>${L.kg===bestKg&&r.filter(x=>x.kg===bestKg).length===1?' · son seansta kırıldı':''}</p>`:''}${n?`<div class="nx">Sıradaki: <b>${esc(exTxt(n))}</b><small>${esc(n.why)}</small></div>`:''}${r.length>1?lineChart(r.map(x=>({d:x.d,y:x.kg||x.r})),{unit:L.kg?'kg':'tekrar',label:H[k].name}):''}</div>`}
   /* Mesafe */
   for(const g of c.goals.filter(g=>g.active&&g.type==='weekly'&&logKind(g)==='dist')){
     const ss=allSports(me).filter(s=>s.g===g.id&&+s.m>0);
@@ -423,7 +440,14 @@ function addSport(gid){
   const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isNaN(n)?0:n};
   const ex=(S.exRows||[]).filter(e=>String(e.m||'').trim()).slice(0,20).map(e=>({m:String(e.m).trim().slice(0,40),kg:num(e.kg),r:Math.round(num(e.r)),s:Math.round(num(e.s))||1}));
   const e={id:nid(),d:S.day,g:gid,min,note};if(ex.length)e.ex=ex;if(dist)e.m=dist;
-  editDay(S.day,(r,b)=>{b.sp.push(e)});S.sheet=null;S.exRows=[];toast('Kaydedildi.');render(true);
+  /* rekor kontrolü: önceki en iyiyle karşılaştır */
+  const H=exHist(S.uid),recs=[];
+  for(const x of ex){const rows=H[exKey(x.m)]?.rows||[];if(!rows.length)continue;
+    if(x.kg>0){const b=Math.max(...rows.map(r=>r.kg));if(x.kg>b)recs.push(`${x.m} ${fx(x.kg)} kg (önceki ${fx(b)})`)}
+    else{const b=Math.max(...rows.filter(r=>!r.kg).map(r=>r.r),0);if(b&&x.r>b)recs.push(`${x.m} ${x.r} tekrar (önceki ${b})`)}}
+  if(dist){const prev=allSports(S.uid).filter(s=>s.g===gid&&+s.m>0);if(prev.length){const b=Math.max(...prev.map(s=>+s.m));if(dist>b)recs.push(`${fm(dist)} (önceki ${fm(b)})`)}}
+  editDay(S.day,(r,b)=>{b.sp.push(e)});S.sheet=null;S.exRows=[];render(true);
+  if(recs.length)celebrate('Yeni rekor!',recs.join(' · '));else toast('Kaydedildi.');
 }
 function delSport(id,d){const m=d.slice(0,7);const b=clone(S.months[S.uid]?.[m]||{d:{},sp:[]});b.sp=(b.sp||[]).filter(s=>s.id!==id);writeMonth(m,b)}
 function saveKg(){
@@ -554,6 +578,11 @@ function vToday(){
   h+=`<h2>Kilo<span>puana dahil değil</span></h2><div class="card" style="padding:12px"><div class="kg"><input id="kg" inputmode="decimal" placeholder="kg" value="${esc(cur?String(cur.kg).replace('.',','):'')}"><button class="pri" data-a="kg">Kaydet</button><span class="note" style="margin:0">${pts.length?'Son: '+fx(pts.at(-1).kg)+' kg':''}</span></div>${spark(pts)}</div>`;
   return h;
 }
+function celebrate(t,b){
+  const el=document.createElement('div');el.className='cele';el.setAttribute('role','status');
+  el.innerHTML=`<svg viewBox="0 0 64 64" width="44" height="44" aria-hidden="true"><circle cx="32" cy="26" r="16" fill="none" stroke="currentColor" stroke-width="5"/><path d="M8 50h48" stroke="var(--ac)" stroke-width="6"/></svg><b>${esc(t)}</b><span>${esc(b)}</span>`;
+  document.body.appendChild(el);el.addEventListener('click',()=>el.remove());setTimeout(()=>el.classList.add('out'),3800);setTimeout(()=>el.remove(),4300);
+}
 function sheet(g,d){
   const k=logKind(g);let b='';
   if(k==='gym'){const H=exHist(S.uid),names=Object.values(H).map(x=>x.name);
@@ -582,10 +611,51 @@ function vCal(){
   });
   return banners()+`<div class="duel"><div class="row2"><div><small>Ay toplamı · sen</small><div class="num">${fx(sum)}</div></div><div class="gs"><small>${esc(shName())}</small><div class="num">${fx(sh)}</div></div></div><div class="meta" style="margin-top:10px"><span>${act} aktif gün · ${full} Tam Gün</span><span>ort. ${act?fx(sum/act):0}</span></div></div><div class="cal">${g}</div><p class="note">Bir güne dokun, o günü aç. Koyu = yüksek puan · sağ nokta = Tam Gün · sol gri nokta = ${esc(shName())} o günü kazandı.</p>`;
 }
+/* ---------- takım: lig ve ortak hedefler ---------- */
+const TG_KIND={sessions:['Spor seansı','seans'],full:['Tam Gün','Tam Gün'],points:['Puan','puan']};
+function tgProg(g){
+  const t=today(),to=g.until<t?g.until:t,by={};let tot=0;
+  for(const u of Object.keys(S.people)){let v=0;
+    if(g.kind==='sessions')v=sports(u,g.start,to).length;
+    else for(let d=g.start;d<=to;d=addD(d,1)){if(d<startOf(u))continue;if(g.kind==='full'){if(dayScore(u,d).full)v++}else v+=dayTotal(u,d)}
+    if(v>0){by[u]=v;tot+=v}}
+  return{tot,by};
+}
+function vLeague(){
+  const t=today(),wk=wkOf(t),ids=Object.keys(S.people);if(ids.length<2)return'';
+  const rows=ids.map(u=>{let fd=0;for(let i=0;i<7;i++){const d=addD(wk,i);if(d>t)break;if(dayScore(u,d).full)fd++}return{u,v:weekTotal(u,wk),fd}}).sort((a,b)=>b.v-a.v);
+  const pw=addD(wk,-7),prev=ids.map(u=>({u,v:weekTotal(u,pw)})).sort((a,b)=>b.v-a.v)[0];
+  return`<h2 style="margin-top:4px">Haftanın ligi<span>pazar gece yarısı kapanır</span></h2><div class="pc">${rows.map((x,i)=>`<div class="lg${x.u===S.uid?' me':''}"><span class="n">${i+1}</span><span><b>${esc(nameOf(x.u))}</b><small>${x.fd} Tam Gün · seri ${streak(x.u)}</small></span><span class="v">${fx(x.v)}</span></div>`).join('')}</div>
+  ${prev&&prev.v>0?`<p class="note" style="margin-top:-2px">Geçen haftanın birincisi: <b>${esc(nameOf(prev.u))}</b> (${fx(prev.v)} puan)</p>`:''}`;
+}
+function vTGoals(){
+  const t=today(),gs=S.tgoals||[];
+  let h=`<h2>Ortak hedefler<span>takımca birlikte</span></h2>`;
+  for(const g of gs){const P=tgProg(g),pct=Math.min(100,P.tot/g.target*100),k=daysTo(g.until),[,unit]=TG_KIND[g.kind]||['',''];
+    const parts=Object.entries(P.by).sort((a,b)=>b[1]-a[1]).map(([u,v])=>`${esc(nameOf(u))} ${fx(v)}`).join(' · ');
+    h+=`<div class="pc"><div class="hd"><b>${esc(g.title)}</b><span>${k<0?'bitti':k===0?'son gün':k+' gün kaldı'}</span></div>
+    <div class="nx"><b>${fx(P.tot)} / ${fx(g.target)} ${esc(unit)}</b><small>${pct>=100?'Hedefe ulaşıldı!':'%'+Math.round(pct)}</small></div><div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div>
+    ${parts?`<p class="note" style="margin:8px 0 0">${parts}</p>`:'<p class="note" style="margin:8px 0 0">Henüz katkı yok.</p>'}
+    ${g.created_by===S.uid?`<button class="lnk" data-tgdel="${esc(g.id)}" style="margin-top:6px">Kaldır</button>`:''}</div>`}
+  if(!gs.length)h+=`<p class="note">Takımca bir hedef koyun: ör. “Aralık’ta 50 spor seansı” ya da “Bu ay 40 Tam Gün”. Herkesin katkısı burada toplanır.</p>`;
+  if(S.tgForm){const end=ds(new Date(pd(t).getFullYear(),pd(t).getMonth()+1,0));
+    h+=`<div class="g"><label class="full">Hedef<input id="tgt_" placeholder="ör. Aralık’ta 50 spor seansı"></label><label>Ne sayılsın?<select id="tgk">${Object.entries(TG_KIND).map(([k,[l]])=>`<option value="${k}">${l}</option>`).join('')}</select></label><label>Hedef sayı<input id="tgn" inputmode="numeric" placeholder="50"></label><label class="full">Bitiş<input id="tgu" type="date" value="${end}"></label><div class="full" style="display:flex;gap:8px"><button class="pri" data-a="tgsave">Oluştur</button><button class="sec" data-a="tgx">Vazgeç</button></div></div>`}
+  else h+=`<button class="sec" data-a="tgnew" style="width:100%;margin-bottom:8px">+ Ortak hedef</button>`;
+  return h;
+}
+async function loadTG(){try{const{data,error}=await S.sb.from('team_goals').select('*').order('created_at');if(!error){S.tgoals=data||[];LS.set('atlas.tg',S.tgoals);if(S.view==='team')render()}}catch(_){}}
+async function saveTG(){
+  const title=($('#tgt_')?.value||'').trim().slice(0,80),kind=$('#tgk')?.value,target=parseFloat(($('#tgn')?.value||'').replace(',','.')),until=$('#tgu')?.value;
+  if(!title||!(target>0)||!/^\d{4}-\d{2}-\d{2}$/.test(until||'')){toast('Hedef adı, sayı ve bitiş tarihi gerekli.');return}
+  if(until<today()){toast('Bitiş tarihi bugünden önce olamaz.');return}
+  const{error}=await S.sb.from('team_goals').insert({title,kind,target,start:today(),until,created_by:S.uid});
+  if(error){toast('Kaydedilemedi: '+error.message);return}
+  S.tgForm=false;await loadTG();render(true);toast('Ortak hedef oluşturuldu.');
+}
 function vTeam(){
   const t=today(),wk=wkOf(t),ids=Object.keys(S.people).sort((a,b)=>a===S.uid?-1:b===S.uid?1:weekTotal(b,wk)-weekTotal(a,wk));
   if(ids.length<2&&!prof(S.uid))return vToday();
-  let h=banners()+`<h2 style="margin-top:4px">Takım<span>${ids.length} kişi · bu hafta</span></h2>`;
+  let h=banners()+vLeague()+vTGoals()+`<h2>Takım<span>${ids.length} kişi · bu hafta</span></h2>`;
   for(const u of ids){
     const c=cfgFor(u,wk),r=rec(u,t),dl=c.goals.filter(g=>g.active&&g.type==='daily'),done=dl.filter(g=>isDone(g,r)),full=dayScore(u,t).full,wg=wkGoals(u,wk,t);
     const p=prof(u),wp=u===S.uid?wpubOf(p?.wvis||'me',S.wts):p?.wpub;
@@ -686,6 +756,7 @@ document.addEventListener('click',e=>{
   if(D.s)return toggleSub(D.s,D.sv);
   if(D.sp){if(!S.canWrite)return;S.sheet=S.sheet===D.sp?null:D.sp;if(S.sheet)initSheet(S.sheet);render(true);setTimeout(()=>$('#sm')?.focus(),0);return}
   if(D.cheer)return cheer(D.cheer,b);
+  if(D.tgdel){if(confirmDel('Ortak hedef')){S.sb.from('team_goals').delete().eq('id',D.tgdel).then(({error})=>{if(error)toast(error.message);else loadTG()})}return}
   if(D.pdel){if(confirmDel(dshort(D.pdel)+' fotoğrafı')){writeShadow({...S.shadow,pics:(S.shadow?.pics||[]).filter(p=>p.d!==D.pdel)});render(true)}return}
   if(D.exrm!=null){S.exRows.splice(+D.exrm,1);render(true);return}
   if(D.del){const s=sports(S.uid,S.day,S.day).find(x=>x.id===D.del);if(s)delSport(s.id,s.d);return}
@@ -699,6 +770,10 @@ document.addEventListener('click',e=>{
   if(a==='tok')return makeToken();
   if(a==='pon')return pushOn();
   if(a==='poff')return pushOff();
+  if(a==='tgnew'){S.tgForm=true;render(true);setTimeout(()=>$('#tgt_')?.focus(),0);return}
+  if(a==='tgx'){S.tgForm=false;render(true);return}
+  if(a==='tgsave')return saveTG();
+  if(a==='pmrn'||a==='pwk'){fn({action:'preview',kind:a==='pwk'?'weekly':'morning'}).then(r=>toast(r?.sent?'Gönderildi; birkaç saniye içinde gelir.':'Bu cihazda abonelik bulunamadı.')).catch(e=>toast(e.message));return}
   if(a==='ptest'){fn({action:'test'}).then(r=>toast(r?.sent?'Deneme gönderildi.':'Bu cihazda abonelik bulunamadı.')).catch(e=>toast(e.message));return}
   if(a==='det')return saveDetail(D.g);
   if(a==='sp')return addSport(D.g);
@@ -734,7 +809,7 @@ document.addEventListener('input',e=>{
   if(el.id==='td')D.td=el.value;
   if(el.id==='w0')D.w0=el.value;
 });
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='rmd')return setRemind(t.value);if(t.id==='shp')return pickPhoto(t.files?.[0]);if(t.id==='mep')return pickMe(t.files?.[0]);if(t.id==='td'&&S.draft)S.draft.td=t.value;if(t.dataset.f==='type'||t.dataset.f==='sefer'||t.dataset.f==='log'||t.id==='wv'||t.dataset.f==='active'||t.dataset.sf==='until')t.dispatchEvent(new Event('input',{bubbles:true}))});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='rmd')return setRemind(t.value);if(t.id==='mrn')return setPref('morning',t.value);if(t.id==='wkl')return setPref('weekly',t.checked);if(t.id==='shp')return pickPhoto(t.files?.[0]);if(t.id==='mep')return pickMe(t.files?.[0]);if(t.id==='td'&&S.draft)S.draft.td=t.value;if(t.dataset.f==='type'||t.dataset.f==='sefer'||t.dataset.f==='log'||t.id==='wv'||t.dataset.f==='active'||t.dataset.sf==='until')t.dispatchEvent(new Event('input',{bubbles:true}))});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='kg')saveKg()});
 document.addEventListener('submit',async e=>{
   if(e.target.id!=='af')return;e.preventDefault();
@@ -760,7 +835,7 @@ async function load(){
   if(!Q.s)S.shadow=sh.data?.data||{};
   S.qtoken=qt.data?.token||null;
   S.members=(mem.data||[]).map(r=>r.email).sort();S.member=S.members.length>0;
-  S.loaded=true;S.err='';persist();render();
+  S.loaded=true;S.err='';S.tgoals=S.tgoals||LS.get('atlas.tg',[]);persist();render();loadTG();
 }
 function live(){
   S.sb.channel('atlas').on('postgres_changes',{event:'*',schema:'public',table:'profiles'},({new:r})=>{
